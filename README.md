@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/sur3aa/incident-drills/actions/workflows/tests.yml/badge.svg)](https://github.com/sur3aa/incident-drills/actions/workflows/tests.yml)
 
-An alert nobody has ever seen fire is a guess. This is a small online shop with six alerts, and a script that breaks the shop for real, one way at a time. It times how long the right alert takes to fire and checks that the wrong ones stay quiet.
+A monitoring lab: a small online shop on Docker with Postgres, a background worker, Prometheus and six alerts. A script causes six real faults, one at a time. It times how long the right alert takes, checks that the wrong ones stay quiet, and counts the orders to prove none were lost.
 
 ![Six things I broke, the alert that fired for each, and how fast. 270 orders accepted, none lost](img/results.png)
 
