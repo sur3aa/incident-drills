@@ -1,0 +1,41 @@
+name: tests
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shop:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+      - name: Known security problems in the packages
+        run: pipx run pip-audit -r requirements.txt
+  drills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install httpx
+      - name: Check the alert rules
+        run: docker run --rm --entrypoint promtool -v "$PWD/monitoring:/m" prom/prometheus:v3.5.0 check config /m/prometheus.yml
+      - run: docker compose up -d --build --wait
+      - name: Break it on purpose
+        run: python drill.py
+      - if: always()
+        run: cat results.md >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: docker compose ps -a; docker compose logs --tail 60

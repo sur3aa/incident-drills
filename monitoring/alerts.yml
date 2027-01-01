@@ -1,0 +1,55 @@
+# "page" means wake somebody. Each alert has a runbook with the same name, and a drill that makes it fire.
+groups:
+  - name: shop
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 10s
+        labels: { severity: page }
+        annotations:
+          summary: The shop isn't answering. Nobody can order.
+          runbook: runbooks/ApiDown.md
+
+      - alert: DatabaseDown
+        expr: shop_database_up == 0
+        for: 6s
+        labels: { severity: page }
+        annotations:
+          summary: The shop can't reach its database. Every order is refused.
+          runbook: runbooks/DatabaseDown.md
+
+      - alert: DatabaseBlocked
+        expr: shop_database_blocked_queries > 0
+        for: 10s
+        labels: { severity: page }
+        annotations:
+          summary: '{{ $value }} queries are stuck behind a lock.'
+          runbook: runbooks/DatabaseBlocked.md
+
+      - alert: WorkerDown
+        expr: up{job="worker"} == 0
+        for: 10s
+        labels: { severity: page }
+        annotations:
+          summary: The worker isn't answering. Orders come in but nobody is charged.
+          runbook: runbooks/WorkerDown.md
+
+      # More than half failing, over enough attempts that one unlucky payment can't wake anybody.
+      - alert: PaymentsFailing
+        expr: |
+          sum(rate(shop_payments_total{result="failed"}[20s])) / sum(rate(shop_payments_total[20s])) > 0.5
+            and sum(increase(shop_payments_total[20s])) > 10
+        for: 6s
+        labels: { severity: page }
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of payments are failing.'
+          runbook: runbooks/PaymentsFailing.md
+
+      # The safety net: whatever the cause, customers are waiting.
+      - alert: OrdersNotMoving
+        expr: shop_oldest_due_order_seconds > 20
+        for: 6s
+        labels: { severity: page }
+        annotations:
+          summary: A payment has been due for {{ $value | humanizeDuration }}.
+          runbook: runbooks/OrdersNotMoving.md
