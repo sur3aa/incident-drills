@@ -4,7 +4,9 @@
 
 An alert nobody has ever seen fire is a guess. This is a small online shop with six alerts, and a script that breaks the shop for real, one way at a time. It times how long the right alert takes to fire and checks that the wrong ones stay quiet.
 
-Results from [this run on GitHub](https://github.com/sur3aa/incident-drills/actions/runs/53060695232):
+![Six things I broke, the alert that fired for each, and how fast. 270 orders accepted, none lost](img/results.png)
+
+The numbers come from [this run on GitHub](https://github.com/sur3aa/incident-drills/actions/runs/53060695232):
 
 | What I break | Alert that should fire | Noticed after | Cleared after the fix |
 | --- | --- | --- | --- |
