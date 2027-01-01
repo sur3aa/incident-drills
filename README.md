@@ -1,0 +1,60 @@
+# Incident drills
+
+[![tests](https://github.com/sur3aa/incident-drills/actions/workflows/tests.yml/badge.svg)](https://github.com/sur3aa/incident-drills/actions/workflows/tests.yml)
+
+An alert nobody has ever seen fire is a guess. This is a small online shop with six alerts, and a script that breaks the shop for real, one way at a time. It times how long the right alert takes to fire and checks that the wrong ones stay quiet.
+
+Results from [this run on GitHub](https://github.com/sur3aa/incident-drills/actions/runs/53060695232):
+
+| What I break | Alert that should fire | Noticed after | Cleared after the fix |
+| --- | --- | --- | --- |
+| Stop the shop | `ApiDown` | 12 s | 2 s |
+| Stop the database | `DatabaseDown` | 8 s | 3 s |
+| Lock a table and walk away | `DatabaseBlocked` | 12 s | 3 s |
+| Freeze the worker without stopping it | `WorkerDown` | 16 s | 1 s |
+| Payment company returns errors | `PaymentsFailing` | 16 s | 13 s |
+| Payment company is slow, but works | none | stayed quiet | |
+
+Customers kept ordering the whole time. The shop accepted 270 orders and every one was paid for. It refused 80 while it was broken.
+
+The times are this short because the lab checks every 2 seconds. Real systems check every 15 to 30, so expect minutes there.
+
+## The shop
+
+```mermaid
+flowchart LR
+    C[Customers] --> A[API]
+    A --> D[(Postgres)]
+    W[Worker] --> D
+    W --> P[Payment company]
+    M[Prometheus] -. checks every 2 s .-> A
+    M -. checks every 2 s .-> W
+```
+
+The API saves an order and answers straight away. The worker takes the payment afterwards, so a payment company that's down never stops anyone from ordering.
+
+## Try it
+
+You need Docker and Python 3.12.
+
+```console
+$ docker compose up -d --build --wait
+$ pip install httpx
+$ python drill.py database-locked
+```
+
+Open http://localhost:9090/alerts while it runs to watch the alert turn red. `python drill.py` alone runs all six in about five minutes. `docker compose down -v` removes everything.
+
+To practise, ask a friend to pick the drill. Work from the alert and its runbook, and see if you find the cause before they tell you.
+
+## Runbooks
+
+One for each alert: [ApiDown](runbooks/ApiDown.md) · [DatabaseDown](runbooks/DatabaseDown.md) · [DatabaseBlocked](runbooks/DatabaseBlocked.md) · [WorkerDown](runbooks/WorkerDown.md) · [PaymentsFailing](runbooks/PaymentsFailing.md) · [OrdersNotMoving](runbooks/OrdersNotMoving.md)
+
+A test fails if an alert has no runbook or no drill.
+
+## How it's put together
+
+[Design notes](docs/design.md) cover why the alerts are written the way they are, what this leaves out, and how I know the drills themselves work.
+
+MIT licence.

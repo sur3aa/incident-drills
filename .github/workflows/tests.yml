@@ -37,5 +37,13 @@ jobs:
         run: python drill.py
       - if: always()
         run: cat results.md >> "$GITHUB_STEP_SUMMARY"
+      # A drill that can't fail proves nothing. Spoil one alert, and check that its drill complains.
+      - name: The drill notices a spoiled alert
+        run: |
+          sed -i 's/shop_database_blocked_queries > 0/shop_database_blocked_queries > 1000/' monitoring/alerts.yml
+          git diff --exit-code monitoring/alerts.yml && { echo "nothing was spoiled"; exit 1; }
+          docker compose restart prometheus
+          if python drill.py database-locked | tee spoiled.txt; then true; fi
+          grep "DatabaseBlocked never fired" spoiled.txt
       - if: failure()
         run: docker compose ps -a; docker compose logs --tail 60
