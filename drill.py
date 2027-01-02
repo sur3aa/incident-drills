@@ -17,7 +17,7 @@ from contextlib import contextmanager
 import httpx
 
 SHOP, PAYMENTS, PROMETHEUS = "http://127.0.0.1:8000", "http://127.0.0.1:8001", "http://127.0.0.1:9090"
-PATIENCE = 90
+PATIENCE = 120
 
 
 def compose(*words, **options):
@@ -64,6 +64,17 @@ def payments(mode):
 
 
 @contextmanager
+def quiet_night():
+    """Payments fail while hardly anybody is ordering, so there are only a few failures to see."""
+    customers.pause = 20
+    try:
+        with payments("down"):
+            yield
+    finally:
+        customers.pause = 0.5
+
+
+@contextmanager
 def locked_table():
     """Somebody runs a change by hand and goes to lunch without finishing it."""
     lunch = subprocess.Popen(
@@ -83,27 +94,31 @@ DRILLS = {
     "database-locked": (locked_table, "DatabaseBlocked", set()),
     "worker-frozen": (lambda: frozen("worker"), "WorkerDown", {"OrdersNotMoving"}),
     "payments-down": (lambda: payments("down"), "PaymentsFailing", set()),
+    "payments-down-at-night": (quiet_night, "OrdersNotMoving", set()),
     # Slower, but everything still gets paid. Waking somebody for this is how people learn to ignore alerts.
     "payments-slow": (lambda: payments("slow"), None, set()),
 }
 
 
 class Customers(threading.Thread):
-    """Two orders a second. Remembers every order the shop said yes to."""
+    """Two orders a second, unless it is a quiet night. Remembers every order the shop said yes to."""
 
     def __init__(self):
         super().__init__(daemon=True)
-        self.accepted, self.refused, self.done = [], 0, threading.Event()
+        self.accepted, self.refused, self.pause, self.done = [], 0, 0.5, threading.Event()
 
     def run(self):
         with httpx.Client(base_url=SHOP, timeout=5) as shop:
-            while not self.done.wait(0.5):
+            while not self.done.wait(self.pause):
                 order = str(uuid.uuid4())
                 try:
                     shop.post("/orders", json={"id": order, "item": "lamp", "cents": 2500}).raise_for_status()
                     self.accepted.append(order)
                 except httpx.HTTPError:
                     self.refused += 1
+
+
+customers = Customers()
 
 
 def wait_until(test, seconds):
@@ -150,7 +165,6 @@ def main(names):
         "import urllib.request as u; print(u.urlopen('http://localhost:9000').read().decode())"), 30)
     if ready is None:
         sys.exit("The worker isn't ready")
-    customers = Customers()
     customers.start()
     time.sleep(10)
     results = []
