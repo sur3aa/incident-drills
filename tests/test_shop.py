@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -6,6 +7,7 @@ import httpx
 import psycopg
 import pytest
 
+from shop.api import look_at_database
 from shop.worker import pay_one, wait_before
 
 
@@ -89,6 +91,47 @@ def test_a_locked_table_gives_a_quick_no(client, db):
         answer = client.post("/orders", json=order())
         assert answer.status_code == 503 and answer.elapsed.total_seconds() < 3
     assert client.post("/orders", json=order()).status_code == 202
+
+
+def number(client, name):
+    lines = client.get("/metrics").text.splitlines()
+    return float(next(line for line in lines if line.startswith(name + " ")).split()[1])
+
+
+def test_an_order_that_keeps_failing_still_shows_up(client, db):
+    db.execute("INSERT INTO orders (id, item, cents, attempts, created_at, next_try_at) VALUES"
+               " (%s, 'lamp', 2500, 9, now() - interval '1 hour', now() + interval '50 seconds')", (str(uuid.uuid4()),))
+    look_at_database()
+    assert number(client, "shop_oldest_due_order_seconds") == 0
+    assert number(client, "shop_oldest_unpaid_order_seconds") >= 3600
+
+
+def test_overdue_and_paid_orders_are_told_apart(client, db):
+    db.execute("INSERT INTO orders (id, item, cents, status, created_at, next_try_at) VALUES"
+               " (%s, 'lamp', 2500, 'waiting', now() - interval '30 seconds', now() - interval '30 seconds'),"
+               " (%s, 'lamp', 2500, 'paid', now() - interval '1 day', now() - interval '1 day')",
+               (str(uuid.uuid4()), str(uuid.uuid4())))
+    look_at_database()
+    assert 30 <= number(client, "shop_oldest_due_order_seconds") < 60
+    assert 30 <= number(client, "shop_oldest_unpaid_order_seconds") < 60
+
+
+def wait_for_database_up(client, value):
+    for _ in range(50):
+        if number(client, "shop_database_up") == value:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_the_database_check_survives_a_surprise(client, db):
+    assert wait_for_database_up(client, 1)
+    db.execute("ALTER TABLE orders RENAME TO gone")
+    try:
+        assert wait_for_database_up(client, 0), "no orders table means no orders"
+    finally:
+        db.execute("ALTER TABLE gone RENAME TO orders")
+    assert wait_for_database_up(client, 1), "the check stopped looking"
 
 
 def test_order_ids_never_become_labels(client, db):

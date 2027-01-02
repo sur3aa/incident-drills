@@ -23,6 +23,7 @@ seconds = Histogram("shop_request_seconds", "Time to answer", ["route"], buckets
 database_up = Gauge("shop_database_up", "1 when the database answers")
 blocked = Gauge("shop_database_blocked_queries", "Queries waiting for somebody else's lock")
 oldest = Gauge("shop_oldest_due_order_seconds", "How long the most overdue payment has been waiting")
+unpaid = Gauge("shop_oldest_unpaid_order_seconds", "How long ago the oldest unpaid order came in, tries included")
 
 pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=5, timeout=2, open=False,
                       kwargs={"options": LIMITS, "connect_timeout": 2}, check=ConnectionPool.check_connection)
@@ -34,9 +35,12 @@ def look_at_database():
         database_up.set(1)
         # These two are separate on purpose: the first still works when the orders table is locked.
         blocked.set(db.execute("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").fetchone()[0])
-        oldest.set(db.execute(
-            "SELECT coalesce(extract(epoch FROM now() - min(next_try_at)), 0) FROM orders"
-            " WHERE status = 'waiting' AND next_try_at <= now()").fetchone()[0])
+        # An order that keeps failing always has its next try ahead of it, so it is never overdue. Its age shows it.
+        due, age = db.execute(
+            "SELECT coalesce(extract(epoch FROM now() - min(next_try_at) FILTER (WHERE next_try_at <= now())), 0),"
+            " coalesce(extract(epoch FROM now() - min(created_at)), 0) FROM orders WHERE status = 'waiting'").fetchone()
+        oldest.set(due)
+        unpaid.set(age)
 
 
 def watch(stop):
@@ -45,7 +49,8 @@ def watch(stop):
             look_at_database()
         except psycopg.errors.LockNotAvailable:
             pass  # the blocked count above has already said so
-        except psycopg.OperationalError as e:
+        except psycopg.Error as e:
+            # Any error, not only a lost connection. If this thread died, the last good numbers would stay up for ever.
             database_up.set(0)
             log("database_check_failed", error=type(e).__name__)
 
