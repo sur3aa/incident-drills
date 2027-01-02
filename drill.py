@@ -68,6 +68,9 @@ def quiet_night():
     """Payments fail while hardly anybody is ordering, so there are only a few failures to see."""
     customers.pause = 20
     try:
+        # Orders left from the last drill would make it busy, so let them through, and out of the last 20 seconds.
+        wait_until(lambda: sql("SELECT count(*) FROM orders WHERE status = 'waiting'") == "0", PATIENCE)
+        time.sleep(25)
         with payments("down"):
             yield
     finally:
