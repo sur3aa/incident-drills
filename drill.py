@@ -96,7 +96,7 @@ DRILLS = {
     "database-stopped": (lambda: stopped("db"), "DatabaseDown", set()),
     "database-locked": (locked_table, "DatabaseBlocked", set()),
     "worker-frozen": (lambda: frozen("worker"), "WorkerDown", {"OrdersNotMoving"}),
-    "payments-down": (lambda: payments("down"), "PaymentsFailing", set()),
+    "payments-down": (lambda: payments("down"), "PaymentsFailing", {"OrdersNotMoving"}),
     "payments-down-at-night": (quiet_night, "OrdersNotMoving", set()),
     # Slower, but everything still gets paid. Waking somebody for this is how people learn to ignore alerts.
     "payments-slow": (lambda: payments("slow"), None, set()),

@@ -20,6 +20,10 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+      - name: When each alert has to fire, and when it has to stay quiet
+        run: docker run --rm --entrypoint promtool -v "$PWD/monitoring:/m" prom/prometheus:v3.5.0 test rules /m/alerts.test.yml
+      - name: Break the shop and its alerts on purpose
+        run: python tests/break_it.py
       - name: Known security problems in the packages
         run: pipx run pip-audit -r requirements.txt
   drills:

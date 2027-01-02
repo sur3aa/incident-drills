@@ -45,11 +45,13 @@ groups:
           summary: '{{ $value | humanizePercentage }} of payments are failing.'
           runbook: runbooks/PaymentsFailing.md
 
-      # The safety net: whatever the cause, customers are waiting.
+      # The safety net: whatever the cause, customers are waiting. Either nobody has tried to take a
+      # payment, or it has been tried for a minute and keeps failing. The second catches a quiet night,
+      # when there are too few failures for PaymentsFailing.
       - alert: OrdersNotMoving
-        expr: shop_oldest_due_order_seconds > 20
+        expr: shop_oldest_due_order_seconds > 20 or shop_oldest_unpaid_order_seconds > 60
         for: 6s
         labels: { severity: page }
         annotations:
-          summary: A payment has been due for {{ $value | humanizeDuration }}.
+          summary: An order has been waiting for its payment for {{ $value | humanizeDuration }}.
           runbook: runbooks/OrdersNotMoving.md

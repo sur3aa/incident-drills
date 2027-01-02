@@ -1,0 +1,72 @@
+# When each alert has to fire, and when it has to stay quiet. Takes a second, where a drill takes a minute.
+#   docker run --rm --entrypoint promtool -v "$PWD/monitoring:/m" prom/prometheus:v3.5.0 test rules /m/alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 2s
+tests:
+  - name: the shop stops after 10 seconds
+    interval: 2s
+    input_series: [{ series: 'up{job="api"}', values: 1x5 0x20 }, { series: 'up{job="worker"}', values: 1x30 }]
+    promql_expr_test:
+      - { expr: &firing 'count by (alertname) (ALERTS{alertstate="firing"})', eval_time: 20s, exp_samples: [] }
+      - { expr: *firing, eval_time: 22s, exp_samples: [{ labels: '{alertname="ApiDown"}', value: 1 }] }
+
+  - name: the worker stops after 10 seconds
+    interval: 2s
+    input_series: [{ series: 'up{job="worker"}', values: 1x5 0x20 }, { series: 'up{job="api"}', values: 1x30 }]
+    promql_expr_test:
+      - { expr: *firing, eval_time: 20s, exp_samples: [] }
+      - { expr: *firing, eval_time: 22s, exp_samples: [{ labels: '{alertname="WorkerDown"}', value: 1 }] }
+
+  - name: the database goes away after 10 seconds
+    interval: 2s
+    input_series: [{ series: shop_database_up, values: 1x5 0x20 }]
+    promql_expr_test:
+      - { expr: *firing, eval_time: 16s, exp_samples: [] }
+      - { expr: *firing, eval_time: 18s, exp_samples: [{ labels: '{alertname="DatabaseDown"}', value: 1 }] }
+
+  - name: one query is stuck behind a lock
+    interval: 2s
+    input_series: [{ series: shop_database_blocked_queries, values: 0x5 1x20 }]
+    promql_expr_test:
+      - { expr: *firing, eval_time: 20s, exp_samples: [] }
+      - { expr: *firing, eval_time: 22s, exp_samples: [{ labels: '{alertname="DatabaseBlocked"}', value: 1 }] }
+
+  - name: most payments fail
+    interval: 2s
+    input_series:
+      - { series: 'shop_payments_total{result="failed"}', values: 0+3x30 }
+      - { series: 'shop_payments_total{result="ok"}', values: 0+1x30 }
+    promql_expr_test:
+      - { expr: *firing, eval_time: 50s, exp_samples: [{ labels: '{alertname="PaymentsFailing"}', value: 1 }] }
+
+  - name: a third of payments fail, which is bad luck and not an outage
+    interval: 2s
+    input_series:
+      - { series: 'shop_payments_total{result="failed"}', values: 0+1x30 }
+      - { series: 'shop_payments_total{result="ok"}', values: 0+2x30 }
+    promql_expr_test:
+      - { expr: *firing, eval_time: 50s, exp_samples: [] }
+
+  - name: one payment fails on a quiet night
+    interval: 2s
+    input_series:
+      - { series: 'shop_payments_total{result="failed"}', values: 0x15 1x15 }
+      - { series: 'shop_payments_total{result="ok"}', values: 0x30 }
+      - { series: shop_oldest_unpaid_order_seconds, values: 0x15 0+2x4 0x10 }
+    promql_expr_test:
+      - { expr: *firing, eval_time: 40s, exp_samples: [] }
+      - { expr: *firing, eval_time: 50s, exp_samples: [] }
+
+  - name: nobody takes the payments
+    interval: 2s
+    input_series: [{ series: shop_oldest_due_order_seconds, values: 0+2x30 }, { series: shop_oldest_unpaid_order_seconds, values: 0+2x30 }]
+    promql_expr_test:
+      - { expr: *firing, eval_time: 26s, exp_samples: [] }
+      - { expr: *firing, eval_time: 28s, exp_samples: [{ labels: '{alertname="OrdersNotMoving"}', value: 1 }] }
+
+  - name: payments are tried all night and keep failing
+    interval: 2s
+    input_series: [{ series: shop_oldest_due_order_seconds, values: 0x60 }, { series: shop_oldest_unpaid_order_seconds, values: 0+2x60 }]
+    promql_expr_test:
+      - { expr: *firing, eval_time: 66s, exp_samples: [] }
+      - { expr: *firing, eval_time: 68s, exp_samples: [{ labels: '{alertname="OrdersNotMoving"}', value: 1 }] }
