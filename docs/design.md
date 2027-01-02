@@ -10,6 +10,16 @@
 
 **One failed payment isn't one either.** `PaymentsFailing` needs more than half to fail, over more than ten attempts.
 
+## The quiet night
+
+`PaymentsFailing` needs more than ten attempts in 20 seconds. At night there aren't that many. `OrdersNotMoving` was meant to catch what the others miss, but it asked whether a payment was *overdue*. An order that has just failed has its next try planned, so it never is.
+
+So payments could fail all night and every alert stayed quiet. I only saw it when I wrote a drill with one customer every 20 seconds.
+
+Now the safety net also looks at how old the oldest unpaid order is. Over a minute means it has been tried several times and isn't going through. That's the slowest alert here, at 78 seconds, because at night the first failure can take 20 seconds to arrive.
+
+One order that always fails sets it off too. That's on purpose: somebody is waiting for that one.
+
 ## Seeing the database when the database is the problem
 
 The API has five database connections. When a table is locked, all five are soon stuck waiting, and a check that asks for a sixth gets stuck as well. The monitoring would go blind at the worst time.
@@ -29,6 +39,8 @@ Holding that lock during a call to another company is a trade. It's simple and s
 ## How I know the drills work
 
 If every drill passes, either the alerts are good or the drills can't fail. So after the real run, GitHub spoils one alert on purpose and checks that its drill reports it.
+
+A drill takes a minute or more, too slow to try every mistake. [Rule tests](../monitoring/alerts.test.yml) play made-up numbers through the alerts in about a second, and check when each one fires and when it has to stay quiet.
 
 ## What this leaves out
 
